@@ -1,0 +1,78 @@
+{
+  "python": "",
+  "continue_on_error": true,
+  "timeout_minutes": 90,
+  "log_dir": "Data_Preparation/logs",
+  "env": {},
+  "jobs": {
+    "daily_data_preparation": {
+      "description": "Ejecuta extracciones, clima y builders locales en orden.",
+      "include_jobs": [
+        "core_dashboards",
+        "weather_inputs",
+        "ercot_authenticated_downloads",
+        "build_inputs"
+      ]
+    },
+    "core_dashboards": {
+      "description": "Dashboards publicos de ERCOT que generan CSV.",
+      "scripts": [
+        "ancillaryServicesFrequency.py",
+        "combinedWindAndSolar.py",
+        "dailyPrc.py",
+        "energyStorageResources.py",
+        "fuelMix.py",
+        "generationOutages.py",
+        "suplyandDemand.py",
+        "systemWideDemand.py",
+        "systemWidePrices.py"
+      ]
+    },
+    "weather_inputs": {
+      "description": "Insumos meteorologicos y comparativos.",
+      "scripts": [
+        "weather.py",
+        "weatherForcast7daysNSW.py",
+        "openMeteoSnyder7DayCompare.py",
+        "tomorrowSnyder7DayCompare.py",
+        "visualCrossingSnyder7DayCompare.py",
+        "wunderground_xhr_7day_snyder.py",
+        "wunderground_xhr_7day_ksat.py",
+        "wunderground_xhr_7day_test.py"
+      ]
+    },
+    "ercot_authenticated_downloads": {
+      "description": "Descargas ERCOT que usan .env.ercot o variables ERCOT_*.",
+      "scripts": [
+        "actualSystemLoadByForecastZone.py",
+        "actualSystemLoadByWeatherZone.py",
+        "damSettlementPointPricesZip.py",
+        "esrIntegrationReport.py",
+        "historicalRTMLoadZoneAndHubPrices.py",
+        "hourlyResourceOutageCapacity.py",
+        "settlementPointPricesAtResourceNodesHubsAndLoadZones.py",
+        "sevenDayLoadForecastByForecastZone.py",
+        "sevenDayLoadForecastByModelAndWeatherZone.py",
+        "sevenDayLoadForecastByWeatherZone.py",
+        "solarPowerProductionHourlyAveragedActualAndForecastedValues.py",
+        "solarPowerProductionHourlyAveragedActualAndForecastedValuesByGeographicalRegion.py",
+        "stateEstimatorLoadReportDcTiesFlows.py",
+        "unplannedResourceOutageReport.py",
+        "windPowerProductionHourlyAveragedActualAndForecastedValues.py",
+        "windPowerProductionHourlyAveragedActualAndForecastedValuesByGeographicalRegion.py",
+        "windPowerProductionZIP.py"
+      ]
+    },
+    "build_inputs": {
+      "description": "Genera archivos V1/V2 a partir de la carpeta diaria.",
+      "scripts": [
+        "buildWestSnyderV1.py",
+        "buildWestSnyderV2.py",
+        "buildNorthDallasV1.py",
+        "buildNorthDallasV2.py",
+        "buildSouthSanAntonioV1.py",
+        "buildSouthSanAntonioV2.py"
+      ]
+    }
+  }
+}

@@ -16,7 +16,7 @@ USER_AGENT = "data-extraccion/1.0"
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 TODAY_FOLDER = datetime.now().strftime("%Y%m%d")
-DEFAULT_OUTPUT_DIR = PROJECT_ROOT / "dataCompare" / TODAY_FOLDER
+DEFAULT_OUTPUT_DIR = PROJECT_ROOT / "Data_Preparation" / TODAY_FOLDER
 OUTPUT_FILE_NAME = "visual-crossing_snyder_7day_hourly_compare.csv"
 
 VISUAL_CROSSING_API_URL = (

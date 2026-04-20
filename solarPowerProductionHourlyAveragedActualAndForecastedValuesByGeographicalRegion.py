@@ -20,12 +20,12 @@ DEFAULT_USERNAME = "favi015"
 DOTENV_PATH = Path(".env.ercot")
 TODAY_FOLDER = datetime.now().strftime("%Y%m%d")
 DEFAULT_OUTPUT_DIR = (
-    Path("output")
+    Path("Data_Preparation")
     / TODAY_FOLDER
     / "NP4-745-CD - Solar Power Production - Hourly Averaged Actual and Forecasted Values by Geographical Region"
 )
-DEFAULT_ZIP_DIR = Path("data") / "ercot_zips"
-TOKEN_CACHE_PATH = Path("output") / "ercot_token_cache.json"
+DEFAULT_ZIP_DIR = Path("Data_Preparation") / "ercot_zips"
+TOKEN_CACHE_PATH = Path("Data_Preparation") / "ercot_token_cache.json"
 USER_AGENT = "data-extraccion/1.0"
 
 
@@ -233,18 +233,11 @@ def save_response_content(response: requests.Response, output_dir: Path) -> list
         payload = None
 
     if payload is not None:
-        json_name = filename or "ercot_response.json"
-        if not json_name.lower().endswith(".json"):
-            json_name = f"{json_name}.json"
-        json_path = output_dir / sanitize_name(json_name)
-        json_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-        print(f"JSON guardado para inspeccion: {json_path}")
-        return [json_path]
+        raise RuntimeError(f"ERCOT devolvio JSON en lugar de ZIP/CSV. Respuesta: {payload}")
 
-    raw_path = output_dir / "ercot_response.bin"
-    raw_path.write_bytes(response.content)
-    print(f"Respuesta guardada para inspeccion manual: {raw_path}")
-    return [raw_path]
+    raise RuntimeError(
+        f"ERCOT devolvio una respuesta no ZIP/CSV. Content-Type={content_type or 'desconocido'}."
+    )
 
 
 def fetch_product_metadata() -> dict:

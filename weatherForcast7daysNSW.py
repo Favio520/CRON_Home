@@ -9,10 +9,12 @@ import requests
 
 TIMEZONE = "America/Chicago"
 USER_AGENT = "data-extraccion/1.0 (contact@example.com)"
+FORECAST_HOURS = 24 * 7
+PAST_HOURS_TO_KEEP = 4
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 TODAY_FOLDER = datetime.now().strftime("%Y%m%d")
-DEFAULT_OUTPUT_DIR = PROJECT_ROOT / "dataCompare" / TODAY_FOLDER
+DEFAULT_OUTPUT_DIR = PROJECT_ROOT / "Data_Preparation" / TODAY_FOLDER
 
 LOCATIONS = {
     "Snyder": {
@@ -253,7 +255,8 @@ def build_dataframe(grid_json: dict) -> pd.DataFrame:
     df = df.sort_values("datetime_utc").drop_duplicates("datetime_utc").reset_index(drop=True)
     df["datetime_local"] = df["datetime_utc"].dt.tz_convert(TIMEZONE)
     current_time = datetime.now(ZoneInfo(TIMEZONE))
-    df = df[df["datetime_local"] >= current_time].copy()
+    start_time = current_time - timedelta(hours=PAST_HOURS_TO_KEEP)
+    df = df[df["datetime_local"] >= start_time].copy()
     df["Time"] = df["datetime_local"].dt.strftime("%Y-%m-%d %H:%M")
     df["Wind"] = df.apply(
         lambda row: (
@@ -279,7 +282,7 @@ def build_dataframe(grid_json: dict) -> pd.DataFrame:
     if "Amount" in df.columns:
         df["Amount"] = pd.to_numeric(df["Amount"], errors="coerce").round(2)
 
-    df = df.head(24 * 7).copy()
+    df = df.head(FORECAST_HOURS + PAST_HOURS_TO_KEEP).copy()
 
     return df
 

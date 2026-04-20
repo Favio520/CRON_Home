@@ -1,5 +1,4 @@
 import csv
-import json
 from datetime import datetime
 from pathlib import Path
 
@@ -15,7 +14,7 @@ HEADERS = {
 
 def ensure_output_dir() -> Path:
     today_folder = datetime.now().strftime("%Y%m%d")
-    out_dir = Path("output") / today_folder
+    out_dir = Path("Data_Preparation") / today_folder
     out_dir.mkdir(parents=True, exist_ok=True)
     return out_dir
 
@@ -24,13 +23,6 @@ def fetch_combined_wind_and_solar() -> dict:
     response = requests.get(URL, headers=HEADERS, timeout=30)
     response.raise_for_status()
     return response.json()
-
-
-def save_raw_json(data: dict, out_dir: Path) -> None:
-    raw_path = out_dir / "combined-wind-and-solar.json"
-    with open(raw_path, "w", encoding="utf-8") as file:
-        json.dump(data, file, indent=2)
-    print(f"JSON guardado en {raw_path}")
 
 
 def load_day_rows(data: dict, day_key: str) -> list[dict]:
@@ -202,8 +194,6 @@ def main() -> None:
     print("\nClaves principales:")
     for key, value in data.items():
         print(f"- {key}: {type(value).__name__}")
-
-    save_raw_json(data, out_dir)
 
     metric_names = [
         "COP-HSL",

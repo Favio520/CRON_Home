@@ -1,4 +1,3 @@
-import json
 from datetime import datetime
 from pathlib import Path
 
@@ -13,26 +12,21 @@ HEADERS = {
 
 CURRENT_DAY_COLUMNS = [
     ("timestamp", "DateTime"),
-    ("hourEnding", "Hour Ending"),
-    ("dstFlag", "DST Flag"),
     ("currentLoadForecast", "Current Forecast"),
+    ("systemLoad", "Actual Hourly Avg."),
     ("dayAheadForecast", "Day-Ahead Forecast"),
-    ("systemLoad", "Actual Hourly Average"),
-    ("currentDayHsl", "Current Day HSL"),
-    ("dayAheadHsl", "Day-Ahead HSL"),
 ]
 
 DAY_AHEAD_COLUMNS = [
     ("timestamp", "DateTime"),
-    ("hourEnding", "Hour Ending"),
-    ("dstFlag", "DST Flag"),
     ("currentLoadForecast", "Current Forecast"),
+    ("dayAheadForecast", "Day-Ahead Forecast"),
 ]
 
 
 def ensure_output_dir() -> Path:
     today_folder = datetime.now().strftime("%Y%m%d")
-    out_dir = Path("output") / today_folder
+    out_dir = Path("Data_Preparation") / today_folder
     out_dir.mkdir(parents=True, exist_ok=True)
     return out_dir
 
@@ -41,13 +35,6 @@ def fetch_system_wide_demand() -> dict:
     response = requests.get(URL, headers=HEADERS, timeout=30)
     response.raise_for_status()
     return response.json()
-
-
-def save_raw_json(data: dict, out_dir: Path) -> None:
-    raw_path = out_dir / "system-wide-demand.json"
-    with open(raw_path, "w", encoding="utf-8") as file:
-        json.dump(data, file, indent=2)
-    print(f"JSON guardado en {raw_path}")
 
 
 def build_output_frame(rows: list[dict], column_mapping: list[tuple[str, str]]) -> pd.DataFrame:
@@ -67,6 +54,8 @@ def build_output_frame(rows: list[dict], column_mapping: list[tuple[str, str]]) 
 
         if source_column in ("dstFlag",):
             df[target_column] = df[source_column]
+        elif source_column not in df.columns:
+            df[target_column] = pd.NA
         else:
             df[target_column] = pd.to_numeric(df[source_column], errors="coerce")
 
@@ -93,7 +82,6 @@ def main() -> None:
     for key, value in data.items():
         print(f"- {key}: {type(value).__name__}")
 
-    save_raw_json(data, out_dir)
     export_csv(data, out_dir, "previousDay", "system-wide-demand_previous-day.csv", CURRENT_DAY_COLUMNS)
     export_csv(data, out_dir, "currentDay", "system-wide-demand_current-day.csv", CURRENT_DAY_COLUMNS)
     export_csv(data, out_dir, "nextDay", "system-wide-demand_day-ahead.csv", DAY_AHEAD_COLUMNS)

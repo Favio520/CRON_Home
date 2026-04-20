@@ -1,4 +1,3 @@
-import json
 from datetime import datetime
 from pathlib import Path
 
@@ -24,7 +23,7 @@ PREFERRED_FUEL_ORDER = [
 
 def ensure_output_dir() -> Path:
     today_folder = datetime.now().strftime("%Y%m%d")
-    out_dir = Path("output") / today_folder
+    out_dir = Path("Data_Preparation") / today_folder
     out_dir.mkdir(parents=True, exist_ok=True)
     return out_dir
 
@@ -33,13 +32,6 @@ def fetch_fuel_mix() -> dict:
     response = requests.get(URL, headers=HEADERS, timeout=30)
     response.raise_for_status()
     return response.json()
-
-
-def save_raw_json(data: dict, out_dir: Path) -> None:
-    raw_path = out_dir / "fuel-mix.json"
-    with open(raw_path, "w", encoding="utf-8") as file:
-        json.dump(data, file, indent=2)
-    print(f"JSON guardado en {raw_path}")
 
 
 def flatten_day_series(day_series: dict, fuel_types: list[str]) -> pd.DataFrame:
@@ -113,8 +105,6 @@ def main() -> None:
     print("\nClaves principales:")
     for key, value in data.items():
         print(f"- {key}: {type(value).__name__}")
-
-    save_raw_json(data, out_dir)
 
     fuel_types = data.get("types", [])
     if not fuel_types:

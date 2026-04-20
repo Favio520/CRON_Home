@@ -1,6 +1,5 @@
 import requests
 import pandas as pd
-import json
 from pathlib import Path
 from datetime import datetime
 
@@ -11,18 +10,12 @@ headers = {
 }
 
 today_folder = datetime.now().strftime("%Y%m%d")
-out_dir = Path("output") / today_folder
+out_dir = Path("Data_Preparation") / today_folder
 out_dir.mkdir(parents=True, exist_ok=True)
 
 r = requests.get(url, headers=headers, timeout=30)
 r.raise_for_status()
 data = r.json()
-
-# guardar el json bruto para inspección
-with open(out_dir / "supply-demand.json", "w", encoding="utf-8") as f:
-    json.dump(data, f, indent=2)
-
-print(f"JSON guardado en {out_dir / 'supply-demand.json'}")
 
 # explorar estructura
 if isinstance(data, dict):

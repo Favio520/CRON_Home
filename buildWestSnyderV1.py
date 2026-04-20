@@ -4,6 +4,7 @@ import argparse
 import csv
 import re
 import zipfile
+from dataclasses import dataclass
 from decimal import Decimal, ROUND_HALF_UP
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -13,8 +14,10 @@ import openpyxl
 import pandas as pd
 
 
-BASE_DIR = Path("data/V1V2Creation")
-OUTPUT_DIR = Path("dataCompare")
+DATA_PREPARATION_DIR = Path("Data_Preparation")
+BASE_DIR = DATA_PREPARATION_DIR / "V1V2Creation"
+OUTPUT_DIR = DATA_PREPARATION_DIR
+AUXILIARY_OUTPUT_DIR_NAME = "Auxiliary_files"
 WEATHER_FILE = "forecast_Snyder_.xlsx"
 CURRENT_DAY_FILE = "supply-and-demand_pre_current-day.csv"
 SIX_DAY_FILE = "supply-and-demand_pre_6day-forcast.csv"
@@ -39,19 +42,69 @@ SOLAR_PATTERNS = ("*PVGRHRLYAVGACTGEONP4745*.zip", "*PVGRHRLYAVGACTGEONP4745*.cs
 DEMAND_PATTERNS = ("*LFCCONGESTNP3560*.zip", "*LFCCONGESTNP3560*.csv")
 
 
+@dataclass(frozen=True)
+class V1BuildConfig:
+    region_name: str
+    location_name: str
+    output_area_token: str
+    weather_file_aliases: tuple[str, ...]
+    outage_value_column: str
+    wind_value_column: str
+    solar_value_column: str
+    demand_value_column: str
+
+    @property
+    def outage_header(self) -> str:
+        return f"Outage_{self.region_name}"
+
+    @property
+    def wind_header(self) -> str:
+        return f"WindPower_{self.region_name}"
+
+    @property
+    def solar_header(self) -> str:
+        return f"Solar_{self.region_name}"
+
+    @property
+    def demand_header(self) -> str:
+        return f"Demand_{self.region_name}"
+
+    @property
+    def temp_header(self) -> str:
+        return f"Temp_{self.region_name}"
+
+
+WEST_SNYDER_CONFIG = V1BuildConfig(
+    region_name="West",
+    location_name="Snyder",
+    output_area_token="west_tx",
+    weather_file_aliases=WEATHER_FILE_ALIASES,
+    outage_value_column="TotalResourceMWZoneWest",
+    wind_value_column="STWPF_LZ_WEST",
+    solar_value_column="STPPF_CenterWest",
+    demand_value_column="West",
+)
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Build the WEST/Snyder V1 input CSV.")
     parser.add_argument(
         "--input-dir",
         type=Path,
-        default=BASE_DIR,
-        help="Folder that contains the V1/V2 sample inputs.",
+        default=None,
+        help=(
+            "Folder that contains the V1 inputs. If omitted, yesterday's "
+            "Data_Preparation/YYYYMMDD folder is used."
+        ),
     )
     parser.add_argument(
         "--output-dir",
         type=Path,
-        default=OUTPUT_DIR,
-        help="Folder where the generated CSV will be written.",
+        default=None,
+        help=(
+            "Folder where the generated CSV will be written. If omitted, "
+            "Auxiliary_files inside the input folder is used."
+        ),
     )
     parser.add_argument(
         "--target-date",
@@ -62,11 +115,43 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def resolve_input_file(input_dir: Path, candidate_names: Iterable[str]) -> Path:
+def default_yesterday_folder(reference_date: date | None = None) -> Path:
+    reference = reference_date or date.today()
+    return DATA_PREPARATION_DIR / (reference - timedelta(days=1)).strftime("%Y%m%d")
+
+
+def resolve_run_input_dir(input_dir: Path | None) -> Path:
+    return input_dir if input_dir is not None else default_yesterday_folder()
+
+
+def resolve_run_output_dir(output_dir: Path | None, input_dir: Path) -> Path:
+    return output_dir if output_dir is not None else input_dir / AUXILIARY_OUTPUT_DIR_NAME
+
+
+def infer_date_from_folder_name(folder: Path) -> date | None:
+    if not re.fullmatch(r"20\d{6}", folder.name):
+        return None
+    return datetime.strptime(folder.name, "%Y%m%d").date()
+
+
+def find_input_file(input_dir: Path, candidate_names: Iterable[str]) -> Path | None:
     for candidate_name in candidate_names:
         candidate_path = input_dir / candidate_name
         if candidate_path.is_file():
             return candidate_path
+
+    for candidate_name in candidate_names:
+        matches = sorted(path for path in input_dir.rglob(candidate_name) if path.is_file())
+        if matches:
+            return matches[0]
+
+    return None
+
+
+def resolve_input_file(input_dir: Path, candidate_names: Iterable[str]) -> Path:
+    found = find_input_file(input_dir, candidate_names)
+    if found is not None:
+        return found
 
     available_names = ", ".join(candidate_names)
     raise FileNotFoundError(f"None of these files were found in {input_dir}: {available_names}")
@@ -98,6 +183,9 @@ def infer_zip_report_timestamp(zip_path: Path) -> datetime | None:
     if from_zip_name is not None:
         return from_zip_name
 
+    if zip_path.suffix.lower() != ".zip":
+        return None
+
     with zipfile.ZipFile(zip_path) as archive:
         for member in archive.namelist():
             from_member_name = report_timestamp_from_name(Path(member).name)
@@ -122,6 +210,31 @@ def select_first_target_zip(folder: Path, target_date: date) -> Path:
     return candidates[0][1]
 
 
+def select_first_target_source_from_folder(
+    folder: Path,
+    target_date: date,
+    patterns: Iterable[str],
+) -> Path:
+    candidates: list[tuple[datetime, Path]] = []
+    for pattern in patterns:
+        for source_path in folder.rglob(pattern):
+            if not source_path.is_file():
+                continue
+
+            report_timestamp = infer_zip_report_timestamp(source_path)
+            if report_timestamp is None:
+                report_timestamp = report_timestamp_from_name(source_path.name)
+            if report_timestamp is None or report_timestamp.date() != target_date:
+                continue
+            candidates.append((report_timestamp, source_path))
+
+    if not candidates:
+        raise FileNotFoundError(f"No report found for {target_date.isoformat()} in {folder}")
+
+    candidates.sort(key=lambda item: item[0])
+    return candidates[0][1]
+
+
 def select_first_target_source(
     input_dir: Path,
     legacy_folder_name: str,
@@ -130,7 +243,11 @@ def select_first_target_source(
 ) -> Path:
     legacy_folder = input_dir / legacy_folder_name
     if legacy_folder.is_dir():
-        return select_first_target_zip(legacy_folder, target_date)
+        return select_first_target_source_from_folder(
+            legacy_folder,
+            target_date,
+            fallback_patterns,
+        )
 
     candidates: list[tuple[datetime, Path]] = []
     for pattern in fallback_patterns:
@@ -170,34 +287,37 @@ def read_source_dataframe(source_path: Path) -> pd.DataFrame:
     return pd.read_csv(source_path, encoding="utf-8-sig")
 
 
-def build_current_day_residuals(csv_path: Path) -> list[float]:
+def build_current_day_residuals(csv_path: Path) -> list[object]:
     data = pd.read_csv(csv_path)
     data["Residual"] = (
         pd.to_numeric(data["Available Capacity"], errors="coerce")
         - pd.to_numeric(data["Demand"], errors="coerce")
     )
-    values = data["Residual"].dropna().reset_index(drop=True)
+    values = data["Residual"].reset_index(drop=True)
     if len(values) < 24 * 12:
         raise ValueError("Current-day residual source does not contain 24 hourly buckets.")
 
-    residuals: list[float] = []
+    residuals: list[object] = []
     for bucket in range(24):
         start = bucket * 12
-        chunk = values.iloc[start : start + 12]
-        residuals.append(round_half_up(chunk.mean(), 1))
+        chunk = values.iloc[start : start + 12].dropna()
+        residuals.append("" if chunk.empty else round_half_up(chunk.mean(), 1))
     return residuals
 
 
-def build_six_day_residuals(csv_path: Path, hours: int = 24) -> list[float]:
+def build_six_day_residuals(csv_path: Path, hours: int = 24) -> list[object]:
     data = pd.read_csv(csv_path)
     data["Residual"] = (
         pd.to_numeric(data["Available Seasonal Capacity"], errors="coerce")
         - pd.to_numeric(data["Demand Forecast"], errors="coerce")
     )
-    values = data["Residual"].dropna().reset_index(drop=True)
+    values = data["Residual"].reset_index(drop=True)
     if len(values) < hours:
         raise ValueError(f"6-day residual source does not contain {hours} values.")
-    return [round_half_up(value, 1) for value in values.iloc[:hours].tolist()]
+    return [
+        "" if pd.isna(value) else round_half_up(value, 1)
+        for value in values.iloc[:hours].tolist()
+    ]
 
 
 def parse_source_date(value: object) -> date:
@@ -649,29 +769,77 @@ def build_calendar_columns(target_date: date, day_count: int = 2) -> dict[str, l
     }
 
 
-def format_decimal_series(values: Iterable[float]) -> list[str]:
-    return [f"{round_half_up(float(value), 1):.1f}" for value in values]
+def blank_series(row_count: int) -> list[str]:
+    return [""] * row_count
 
 
-def format_integer_series(values: Iterable[int]) -> list[str]:
-    return [str(int(value)) for value in values]
+def fit_series_length(values: Iterable[object], row_count: int) -> list[object]:
+    fitted = list(values)
+    if len(fitted) < row_count:
+        fitted.extend(blank_series(row_count - len(fitted)))
+    return fitted[:row_count]
+
+
+def build_series_or_blank(
+    label: str,
+    row_count: int,
+    warnings: list[str],
+    builder,
+) -> list[object]:
+    try:
+        return fit_series_length(builder(), row_count)
+    except Exception as exc:
+        warnings.append(f"{label}: {exc}")
+        return blank_series(row_count)
+
+
+def missing_value(value: object) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, str):
+        return value.strip() == ""
+    try:
+        return bool(pd.isna(value))
+    except (TypeError, ValueError):
+        return False
+
+
+def format_decimal_series(values: Iterable[object]) -> list[str]:
+    formatted: list[str] = []
+    for value in values:
+        if missing_value(value):
+            formatted.append("")
+            continue
+        try:
+            formatted.append(f"{round_half_up(float(value), 1):.1f}")
+        except (TypeError, ValueError):
+            formatted.append("")
+    return formatted
+
+
+def format_integer_series(values: Iterable[object]) -> list[str]:
+    formatted: list[str] = []
+    for value in values:
+        if missing_value(value):
+            formatted.append("")
+            continue
+        try:
+            formatted.append(str(int(round(float(value)))))
+        except (TypeError, ValueError):
+            formatted.append("")
+    return formatted
 
 
 def write_output_csv(output_path: Path, columns: dict[str, list[object]]) -> None:
-    decimal_columns = {
-        "Residual",
-        "Outage_West",
-        "WindPower_West",
-        "Solar_West",
-        "Demand_West",
-    }
+    decimal_prefixes = ("Outage_", "WindPower_", "Solar_", "Demand_")
 
     ordered_headers = list(columns.keys())
     row_count = len(columns["Time"])
 
     formatted_columns: dict[str, list[str]] = {}
     for header, values in columns.items():
-        if header in decimal_columns:
+        values = fit_series_length(values, row_count)
+        if header == "Residual" or header.startswith(decimal_prefixes):
             formatted_columns[header] = format_decimal_series(values)
         else:
             formatted_columns[header] = format_integer_series(values)
@@ -684,84 +852,190 @@ def write_output_csv(output_path: Path, columns: dict[str, list[object]]) -> Non
             writer.writerow([formatted_columns[header][row_index] for header in ordered_headers])
 
 
-def main() -> None:
+def build_v1(config: V1BuildConfig) -> Path:
     args = parse_args()
-    input_dir = args.input_dir
-    output_dir = args.output_dir
+    input_dir = resolve_run_input_dir(args.input_dir)
+    output_dir = resolve_run_output_dir(args.output_dir, input_dir)
+    warnings: list[str] = []
+
+    if not input_dir.is_dir():
+        raise FileNotFoundError(f"Input folder not found: {input_dir}")
+
+    folder_date = infer_date_from_folder_name(input_dir)
     target_date = (
         datetime.strptime(args.target_date, "%Y-%m-%d").date()
         if args.target_date
-        else infer_target_date(input_dir)
+        else None
+    )
+    if target_date is None:
+        try:
+            target_date = infer_target_date(input_dir)
+        except Exception as exc:
+            if folder_date is None:
+                raise
+            target_date = folder_date + timedelta(days=1)
+            warnings.append(
+                "Target date could not be inferred from the current-day file; "
+                f"using {target_date.isoformat()} from the input folder date. Details: {exc}"
+            )
+    report_date = folder_date or target_date
+
+    row_count = 48
+    current_day_path = find_input_file(input_dir, CURRENT_DAY_FILE_ALIASES)
+    six_day_path = find_input_file(input_dir, SIX_DAY_FILE_ALIASES)
+    weather_path = find_input_file(input_dir, config.weather_file_aliases)
+
+    if current_day_path is None:
+        warnings.append("Residual current-day source was not found.")
+        residuals = blank_series(24)
+    else:
+        residuals = build_series_or_blank(
+            "Residual current-day",
+            24,
+            warnings,
+            lambda: build_current_day_residuals(current_day_path),
+        )
+
+    if six_day_path is None:
+        warnings.append("Residual six-day source was not found.")
+        residuals.extend(blank_series(24))
+    else:
+        residuals.extend(
+            build_series_or_blank(
+                "Residual six-day",
+                24,
+                warnings,
+                lambda: build_six_day_residuals(six_day_path),
+            )
+        )
+
+    def optional_source(label: str, folder_name: str, patterns: Iterable[str]) -> Path | None:
+        try:
+            return select_first_target_source(input_dir, folder_name, report_date, patterns)
+        except Exception as exc:
+            warnings.append(f"{label} source: {exc}")
+            return None
+
+    outage_source = optional_source(config.outage_header, OUTAGE_DIR, OUTAGE_PATTERNS)
+    wind_source = optional_source(config.wind_header, WIND_DIR, WIND_PATTERNS)
+    solar_source = optional_source(config.solar_header, SOLAR_DIR, SOLAR_PATTERNS)
+    demand_source = optional_source(config.demand_header, DEMAND_DIR, DEMAND_PATTERNS)
+
+    outage = (
+        build_series_or_blank(
+            config.outage_header,
+            row_count,
+            warnings,
+            lambda: extract_two_day_series(
+                read_source_dataframe(outage_source),
+                date_column="Date",
+                hour_column="HourEnding",
+                value_column=config.outage_value_column,
+                target_date=target_date,
+            ),
+        )
+        if outage_source is not None
+        else blank_series(row_count)
+    )
+    wind = (
+        build_series_or_blank(
+            config.wind_header,
+            row_count,
+            warnings,
+            lambda: extract_two_day_series(
+                read_source_dataframe(wind_source),
+                date_column="DELIVERY_DATE",
+                hour_column="HOUR_ENDING",
+                value_column=config.wind_value_column,
+                target_date=target_date,
+            ),
+        )
+        if wind_source is not None
+        else blank_series(row_count)
+    )
+    solar = (
+        build_series_or_blank(
+            config.solar_header,
+            row_count,
+            warnings,
+            lambda: extract_two_day_series(
+                read_source_dataframe(solar_source),
+                date_column="DELIVERY_DATE",
+                hour_column="HOUR_ENDING",
+                value_column=config.solar_value_column,
+                target_date=target_date,
+            ),
+        )
+        if solar_source is not None
+        else blank_series(row_count)
+    )
+    demand = (
+        build_series_or_blank(
+            config.demand_header,
+            row_count,
+            warnings,
+            lambda: extract_two_day_series(
+                read_source_dataframe(demand_source),
+                date_column="DeliveryDate",
+                hour_column="HourEnding",
+                value_column=config.demand_value_column,
+                target_date=target_date,
+            ),
+        )
+        if demand_source is not None
+        else blank_series(row_count)
     )
 
-    current_day_path = resolve_input_file(input_dir, CURRENT_DAY_FILE_ALIASES)
-    six_day_path = resolve_input_file(input_dir, SIX_DAY_FILE_ALIASES)
-    weather_path = resolve_input_file(input_dir, WEATHER_FILE_ALIASES)
-
-    residuals = build_current_day_residuals(current_day_path)
-    residuals.extend(build_six_day_residuals(six_day_path))
-
-    outage_zip = select_first_target_source(input_dir, OUTAGE_DIR, target_date, OUTAGE_PATTERNS)
-    wind_zip = select_first_target_source(input_dir, WIND_DIR, target_date, WIND_PATTERNS)
-    solar_zip = select_first_target_source(input_dir, SOLAR_DIR, target_date, SOLAR_PATTERNS)
-    demand_zip = select_first_target_source(input_dir, DEMAND_DIR, target_date, DEMAND_PATTERNS)
-
-    outage = extract_two_day_series(
-        read_source_dataframe(outage_zip),
-        date_column="Date",
-        hour_column="HourEnding",
-        value_column="TotalResourceMWZoneWest",
-        target_date=target_date,
-    )
-    wind = extract_two_day_series(
-        read_source_dataframe(wind_zip),
-        date_column="DELIVERY_DATE",
-        hour_column="HOUR_ENDING",
-        value_column="STWPF_LZ_WEST",
-        target_date=target_date,
-    )
-    solar = extract_two_day_series(
-        read_source_dataframe(solar_zip),
-        date_column="DELIVERY_DATE",
-        hour_column="HOUR_ENDING",
-        value_column="STPPF_CenterWest",
-        target_date=target_date,
-    )
-    demand = extract_two_day_series(
-        read_source_dataframe(demand_zip),
-        date_column="DeliveryDate",
-        hour_column="HourEnding",
-        value_column="West",
-        target_date=target_date,
-    )
-
-    weather = build_weather_lookup(weather_path, target_date)
+    if weather_path is None:
+        warnings.append("Weather source was not found.")
+        weather = {}
+    else:
+        try:
+            weather = build_weather_lookup(weather_path, target_date)
+        except Exception as exc:
+            warnings.append(f"Weather source: {exc}")
+            weather = {}
     calendar_columns = build_calendar_columns(target_date)
 
     columns = {
-        "Time": list(range(1, 49)),
+        "Time": list(range(1, row_count + 1)),
         "Residual": residuals,
-        "Outage_West": outage,
-        "WindPower_West": wind,
-        "Solar_West": solar,
-        "Demand_West": demand,
-        "Temp_West": weather["Temp_West"],
-        "Surface_Wind": weather["Surface_Wind"],
-        "Cloud_Cover": weather["Cloud_Cover"],
-        "RH": weather["RH"],
+        config.outage_header: outage,
+        config.wind_header: wind,
+        config.solar_header: solar,
+        config.demand_header: demand,
+        config.temp_header: fit_series_length(weather.get("Temp_West", []), row_count),
+        "Surface_Wind": fit_series_length(weather.get("Surface_Wind", []), row_count),
+        "Cloud_Cover": fit_series_length(weather.get("Cloud_Cover", []), row_count),
+        "RH": fit_series_length(weather.get("RH", []), row_count),
         "Weekday": calendar_columns["Weekday"],
         "Holiday": calendar_columns["Holiday"],
         "Month": calendar_columns["Month"],
     }
 
-    output_path = output_dir / f"Input_{target_date.strftime('%Y%m%d')}_west_tx_v1.csv"
+    output_path = output_dir / (
+        f"Input_{target_date.strftime('%Y%m%d')}_{config.output_area_token}_v1.csv"
+    )
     write_output_csv(output_path, columns)
 
     print(f"Created {output_path}")
-    print(f"Outage source: {outage_zip.name}")
-    print(f"Wind source:   {wind_zip.name}")
-    print(f"Solar source:  {solar_zip.name}")
-    print(f"Demand source: {demand_zip.name}")
+    print(f"Region:        {config.region_name} ({config.location_name})")
+    print(f"Input folder:  {input_dir}")
+    print(f"Report date:   {report_date.isoformat()}")
+    print(f"Target date:   {target_date.isoformat()}")
+    print(f"Outage source: {outage_source.name if outage_source else '(missing)'}")
+    print(f"Wind source:   {wind_source.name if wind_source else '(missing)'}")
+    print(f"Solar source:  {solar_source.name if solar_source else '(missing)'}")
+    print(f"Demand source: {demand_source.name if demand_source else '(missing)'}")
+    if warnings:
+        print("Warnings:")
+        for warning in warnings:
+            print(f"- {warning}")
+    return output_path
+
+
+def main() -> None:
+    build_v1(WEST_SNYDER_CONFIG)
 
 
 if __name__ == "__main__":

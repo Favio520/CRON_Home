@@ -17,8 +17,8 @@ AUTH_CLIENT_ID = "fec253ea-0d06-4272-a5e6-b478baeecd70"
 DEFAULT_USERNAME = "favi015"
 DOTENV_PATH = Path(".env.ercot")
 TODAY_FOLDER = datetime.now().strftime("%Y%m%d")
-DEFAULT_OUTPUT_DIR = Path("output") / TODAY_FOLDER
-TOKEN_CACHE_PATH = Path("output") / "ercot_token_cache.json"
+DEFAULT_OUTPUT_DIR = Path("Data_Preparation") / TODAY_FOLDER
+TOKEN_CACHE_PATH = Path("Data_Preparation") / "ercot_token_cache.json"
 USER_AGENT = "data-extraccion/1.0"
 
 

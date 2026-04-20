@@ -15,7 +15,7 @@ OUTPUT_FILENAME = "Energy Storage Resources Previous Day.csv"
 def ensure_output_dir(base_dir: Path | None = None) -> Path:
     root_dir = base_dir or Path(__file__).resolve().parent
     today_folder = datetime.now().strftime("%Y%m%d")
-    out_dir = root_dir / "output" / today_folder
+    out_dir = root_dir / "Data_Preparation" / today_folder
     out_dir.mkdir(parents=True, exist_ok=True)
     return out_dir
 

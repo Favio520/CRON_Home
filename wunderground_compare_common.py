@@ -29,7 +29,7 @@ OUTPUT_COLUMNS = [
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 TODAY_FOLDER = datetime.now().strftime("%Y%m%d")
-DEFAULT_OUTPUT_DIR = PROJECT_ROOT / "dataCompare" / TODAY_FOLDER
+DEFAULT_OUTPUT_DIR = PROJECT_ROOT / "Data_Preparation" / TODAY_FOLDER
 
 APP_ROOT_STATE_PATTERN = re.compile(
     r"<script id=[\"']app-root-state[\"'][^>]*>(.*?)</script>",

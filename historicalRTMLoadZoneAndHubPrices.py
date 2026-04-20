@@ -13,7 +13,7 @@ REPORT_TYPE_ID = "13061"
 MIS_LIST_URL = "https://www.ercot.com/misapp/servlets/IceDocListJsonWS"
 MIS_DOWNLOAD_URL = "https://www.ercot.com/misdownload/servlets/mirDownload"
 TODAY_FOLDER = datetime.now().strftime("%Y%m%d")
-DEFAULT_OUTPUT_DIR = Path("output") / TODAY_FOLDER / "NP6-785-ER, Historical RTM Load Zone and Hub Prices"
+DEFAULT_OUTPUT_DIR = Path("Data_Preparation") / TODAY_FOLDER / "NP6-785-ER, Historical RTM Load Zone and Hub Prices"
 USER_AGENT = "data-extraccion/1.0"
 
 
